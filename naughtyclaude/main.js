@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -23,6 +23,7 @@ let spawnQueued = false;
 const VK_CONTROL = 0x11;
 const VK_RETURN = 0x0D;
 const VK_C = 0x43;
+const VK_V = 0x56;
 const VK_MENU = 0x12;
 const VK_TAB = 0x09;
 const KEYUP = 0x0002;
@@ -168,36 +169,34 @@ function sendMacro(override) {
 
 function sendMacroWindows(text) {
   if (!keybd_event || !VkKeyScanA) return;
+  clipboard.writeText(text);
   const tapKey = vk => {
     keybd_event(vk, 0, 0, 0);
     keybd_event(vk, 0, KEYUP, 0);
-  };
-  const tapChar = ch => {
-    const packed = VkKeyScanA(ch.charCodeAt(0));
-    if (packed === -1) return;
-    const vk = packed & 0xff;
-    const shiftState = (packed >> 8) & 0xff;
-    if (shiftState & 1) keybd_event(0x10, 0, 0, 0);
-    tapKey(vk);
-    if (shiftState & 1) keybd_event(0x10, 0, KEYUP, 0);
   };
 
   keybd_event(VK_CONTROL, 0, 0, 0);
   keybd_event(VK_C, 0, 0, 0);
   keybd_event(VK_C, 0, KEYUP, 0);
   keybd_event(VK_CONTROL, 0, KEYUP, 0);
-  for (const ch of text) tapChar(ch);
+
+  keybd_event(VK_CONTROL, 0, 0, 0);
+  keybd_event(VK_V, 0, 0, 0);
+  keybd_event(VK_V, 0, KEYUP, 0);
+  keybd_event(VK_CONTROL, 0, KEYUP, 0);
+
   keybd_event(VK_RETURN, 0, 0, 0);
   keybd_event(VK_RETURN, 0, KEYUP, 0);
 }
 
 function sendMacroMac(text) {
-  const escaped = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  clipboard.writeText(text);
   const script = [
     'tell application "System Events"',
     '  key code 8 using {command down}',
-    '  delay 0.03',
-    `  keystroke "${escaped}"`,
+    '  delay 0.08',
+    '  keystroke "v" using {command down}',
+    '  delay 0.12',
     '  key code 36',
     'end tell'
   ].join('\n');
