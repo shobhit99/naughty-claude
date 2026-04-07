@@ -1,0 +1,29 @@
+{
+  "name": "naughty-claude",
+  "version": "1.0.0",
+  "description": "Tray app that spanks Claude back into motion",
+  "license": "MIT",
+  "main": "naughtyclaude/main.js",
+  "bin": {
+    "naughty-claude": "naughtyclaude/bin/naughtyclaude.js"
+  },
+  "os": [
+    "darwin",
+    "win32"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "naughtyclaude"
+  ],
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "pack": "npm pack"
+  },
+  "dependencies": {
+    "electron": "^33.0.0",
+    "koffi": "^2.9.0"
+  }
+}

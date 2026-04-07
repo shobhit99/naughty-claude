@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; cursor: none; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #slap-gif {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 260px;
+    pointer-events: none;
+    display: none;
+    transform-origin: center center;
+    z-index: 2;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<img id="slap-gif" alt="">
+<script>
+const P = {
+  bgAlpha: 0.014,
+  fadeSpeed: 0.065,
+  sceneEase: 0.18,
+  bubbleMs: 720,
+  impactCooldownMs: 260,
+  slapAnimMs: 190,
+  slapSpeedThreshold: 1.55,
+  gifDurationMs: 520,
+  gifWidth: 260,
+};
+
+const PHRASES = ['SPEED IT UP, BABE', "DON'T STOP, BABE", 'FASTER, FASTER', 'KEEP GOING, BABE', 'AGAIN FOR ME'];
+const IMPACT_SOUNDS = ['sounds/spank.mp3', 'sounds/spank2.mp3'];
+const GIF_SRC = 'assets/200.gif';
+const CLAUDE_SVG_SRC = 'assets/claude-ai.svg';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const gifEl = document.getElementById('slap-gif');
+const idleGifImage = new Image();
+const claudeSvgImage = new Image();
+const idleGifCanvas = document.createElement('canvas');
+const idleGifCtx = idleGifCanvas.getContext('2d');
+let idleGifReady = false;
+let claudeSvgReady = false;
+
+idleGifImage.addEventListener('load', () => {
+  if (!idleGifImage.naturalWidth || !idleGifImage.naturalHeight) return;
+  idleGifCanvas.width = idleGifImage.naturalWidth;
+  idleGifCanvas.height = idleGifImage.naturalHeight;
+  idleGifCtx.clearRect(0, 0, idleGifCanvas.width, idleGifCanvas.height);
+  idleGifCtx.drawImage(idleGifImage, 0, 0);
+  idleGifReady = true;
+});
+idleGifImage.src = GIF_SRC;
+
+claudeSvgImage.addEventListener('load', () => {
+  claudeSvgReady = Boolean(claudeSvgImage.naturalWidth && claudeSvgImage.naturalHeight);
+});
+claudeSvgImage.src = CLAUDE_SVG_SRC;
+
+let W = 0;
+let H = 0;
+let mouseX = window.innerWidth / 2;
+let mouseY = window.innerHeight / 2;
+let sceneX = mouseX;
+let sceneY = mouseY;
+let lastMoveAt = performance.now();
+let moveVX = 0;
+let moveVY = 0;
+let active = false;
+let dropping = false;
+let opacity = 0;
+let phrase = PHRASES[0];
+let phraseUntil = 0;
+let lastImpactAt = -Infinity;
+let sparks = [];
+let gifState = {
+  x: mouseX,
+  y: mouseY,
+  start: -Infinity,
+  visible: false,
+};
+let slap = {
+  x: mouseX,
+  y: mouseY,
+  dirX: 1,
+  dirY: 0,
+  angle: 0,
+  start: -Infinity,
+  strength: 0,
+};
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function randomPhrase() {
+  return PHRASES[Math.floor(Math.random() * PHRASES.length)];
+}
+
+function playImpactSound() {
+  const src = IMPACT_SOUNDS[Math.floor(Math.random() * IMPACT_SOUNDS.length)];
+  const audio = new Audio(src);
+  audio.play().catch(() => {});
+}
+
+function normalized(dx, dy) {
+  const mag = Math.hypot(dx, dy);
+  if (!mag) return { x: 1, y: 0 };
+  return { x: dx / mag, y: dy / mag };
+}
+
+function spawnScene() {
+  active = true;
+  dropping = false;
+  opacity = 1;
+  sceneX = mouseX || W / 2;
+  sceneY = mouseY || H / 2;
+  phrase = randomPhrase();
+  phraseUntil = 0;
+  lastImpactAt = -Infinity;
+  sparks = [];
+  gifState = {
+    x: sceneX,
+    y: sceneY,
+    start: -Infinity,
+    visible: false,
+  };
+  slap = {
+    x: sceneX,
+    y: sceneY,
+    dirX: 1,
+    dirY: 0,
+    angle: 0,
+    start: -Infinity,
+    strength: 0,
+  };
+}
+
+function triggerImpact(now, dx, dy, speed) {
+  const dir = normalized(dx || moveVX || 1, dy || moveVY || 0);
+  slap.x = clamp(mouseX, 70, W - 70);
+  slap.y = clamp(mouseY, 70, H - 70);
+  slap.dirX = dir.x;
+  slap.dirY = dir.y;
+  slap.angle = Math.atan2(dir.y, dir.x);
+  slap.start = now;
+  slap.strength = clamp((speed - P.slapSpeedThreshold) / 1.6, 0, 1);
+  gifState.x = slap.x;
+  gifState.y = slap.y;
+  gifState.start = now;
+  gifState.visible = true;
+  gifEl.style.display = 'block';
+  gifEl.style.opacity = String(opacity);
+  gifEl.style.left = `${gifState.x - P.gifWidth * 0.55}px`;
+  gifEl.style.top = `${gifState.y - P.gifWidth * 0.55}px`;
+  gifEl.style.transform = 'rotate(0deg)';
+  gifEl.src = `${GIF_SRC}?t=${Math.floor(now)}`;
+
+  lastImpactAt = now;
+  phrase = randomPhrase();
+  phraseUntil = now + P.bubbleMs;
+  playImpactSound();
+  window.bridge.spankImpact(phrase);
+}
+
+document.addEventListener('mousemove', (e) => {
+  const now = performance.now();
+  const dx = e.clientX - mouseX;
+  const dy = e.clientY - mouseY;
+  const dt = Math.max(8, now - lastMoveAt);
+
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  lastMoveAt = now;
+
+  moveVX = lerp(moveVX, dx / dt, 0.55);
+  moveVY = lerp(moveVY, dy / dt, 0.55);
+
+  const speed = Math.hypot(moveVX, moveVY);
+  const leftFlick = moveVX <= -P.slapSpeedThreshold && Math.abs(moveVX) > Math.abs(moveVY) * 1.2;
+  if (active && !dropping && !gifState.visible && leftFlick && speed >= P.slapSpeedThreshold && now - lastImpactAt > P.impactCooldownMs) {
+    triggerImpact(now, dx, dy, speed);
+  }
+});
+
+document.addEventListener('mousedown', () => {
+  if (active && !dropping) dropping = true;
+});
+
+function updateSparks() {
+  sparks = sparks.filter((spark) => {
+    spark.x += spark.vx;
+    spark.y += spark.vy;
+    spark.vx *= 0.98;
+    spark.vy *= 0.98;
+    spark.life -= 1;
+    return spark.life > 0;
+  });
+}
+
+function update(now) {
+  if (!active) return;
+
+  const targetX = clamp(mouseX || W / 2, 80, W - 80);
+  const targetY = clamp(mouseY || H / 2, 80, H - 80);
+  sceneX = lerp(sceneX, targetX, P.sceneEase);
+  sceneY = lerp(sceneY, targetY, P.sceneEase);
+
+  if (now - lastMoveAt > 80) {
+    moveVX *= 0.86;
+    moveVY *= 0.86;
+  }
+
+  updateSparks();
+
+  if (gifState.visible && now - gifState.start > P.gifDurationMs) {
+    gifState.visible = false;
+    gifEl.style.display = 'none';
+  }
+
+  if (dropping) {
+    opacity = Math.max(0, opacity - P.fadeSpeed);
+    gifEl.style.opacity = String(opacity);
+    if (opacity === 0) {
+      active = false;
+      dropping = false;
+      gifEl.style.display = 'none';
+      window.bridge.hideOverlay();
+    }
+  }
+}
+
+function drawBubble(now, x, y) {
+  if (now > phraseUntil) return;
+  const t = 1 - (phraseUntil - now) / P.bubbleMs;
+  const bubbleOpacity = 1 - clamp(t - 0.72, 0, 0.28) / 0.28;
+  const bounce = Math.sin(t * Math.PI) * 10;
+
+  ctx.save();
+  ctx.translate(x, y - 112 - bounce);
+  ctx.globalAlpha = bubbleOpacity * opacity;
+
+  ctx.fillStyle = '#fff8ef';
+  ctx.strokeStyle = '#241711';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(-118, -42, 236, 78, 26);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(-18, 36);
+  ctx.lineTo(6, 68);
+  ctx.lineTo(22, 34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#25140c';
+  let fontSize = 28;
+  do {
+    ctx.font = `900 ${fontSize}px "Arial Black", "Impact", sans-serif`;
+    fontSize -= 1;
+  } while (fontSize >= 18 && ctx.measureText(phrase).width > 196);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(phrase, 0, -2);
+  ctx.restore();
+}
+
+function drawSpankedClaude(now) {
+  if (!gifState.visible) return;
+  if (!claudeSvgReady) return;
+
+  const elapsed = now - gifState.start;
+  if (elapsed < 0 || elapsed > P.gifDurationMs) return;
+
+  const fade = clamp(1 - (elapsed - P.gifDurationMs * 0.75) / (P.gifDurationMs * 0.25), 0, 1);
+  const hit = clamp(1 - elapsed / 170, 0, 1);
+  const width = 142 + hit * 6;
+  const height = width * (claudeSvgImage.naturalHeight / claudeSvgImage.naturalWidth);
+  const x = gifState.x - width * 0.5 + 6;
+  const y = gifState.y - height * 0.68 - 8;
+  const squash = 1 - hit * 0.1;
+  const stretch = 1 + hit * 0.08;
+  const rotate = Math.sin(hit * Math.PI * 2.4) * 0.04;
+
+  ctx.save();
+  ctx.globalAlpha = opacity * 0.82 * fade;
+  ctx.translate(x + width / 2, y + height / 2);
+  ctx.rotate(rotate);
+  ctx.scale(stretch, squash);
+  ctx.drawImage(claudeSvgImage, -width / 2, -height / 2, width, height);
+  ctx.restore();
+}
+
+function positionGif(now) {
+  if (!gifState.visible) return;
+  const elapsed = now - gifState.start;
+  if (elapsed < 0 || elapsed > P.gifDurationMs) return;
+
+  const fade = clamp(1 - (elapsed - P.gifDurationMs * 0.78) / (P.gifDurationMs * 0.22), 0, 1);
+  gifEl.style.display = 'block';
+  gifEl.style.opacity = String(opacity * fade);
+  gifEl.style.left = `${gifState.x - P.gifWidth * 0.55}px`;
+  gifEl.style.top = `${gifState.y - P.gifWidth * 0.55}px`;
+}
+
+function drawIdleGif() {
+  if (gifState.visible) return;
+  if (!idleGifReady) return;
+
+  const width = P.gifWidth;
+  const height = width * (idleGifCanvas.height / idleGifCanvas.width);
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(idleGifCanvas, sceneX - width * 0.55, sceneY - height * 0.55, width, height);
+  ctx.restore();
+}
+
+function draw(now) {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(16, 9, 6, ${P.bgAlpha})`;
+  ctx.fillRect(0, 0, W, H);
+  if (!active) return;
+
+  positionGif(now);
+  drawSpankedClaude(now);
+  drawIdleGif();
+  drawBubble(now, gifState.visible ? gifState.x : slap.x, gifState.visible ? gifState.y : slap.y);
+}
+
+function loop(now) {
+  update(now);
+  draw(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+window.bridge.onSpawnScene(() => spawnScene());
+window.bridge.onDropScene(() => {
+  if (active && !dropping) dropping = true;
+});
+</script>
+</body>
+</html>
