@@ -7,12 +7,12 @@ Cartoon tray app with a tray-triggered spanking overlay.
 - Lives in the tray
 - Opens a transparent full-screen overlay on click
 - Shows an idle slap GIF, then plays it once on a fast left flick
-- Sends `Cmd/Ctrl+C`, then types one of:
-  - `GO FASTER`
-  - `DON'T STOP`
-  - `MOVE IT`
-  - `KEEP GOING`
-  - `PICK UP THE PACE`
+- Sends `Cmd/Ctrl+C`, then pastes and submits one of:
+  - `SPEED IT UP, BABE`
+  - `DON'T STOP, BABE`
+  - `FASTER, FASTER`
+  - `KEEP GOING, BABE`
+  - `AGAIN FOR ME`
 
 ## Run
 
